@@ -40,6 +40,21 @@
   .empty { color:#666; text-align:center; padding:30px 0; }
   h2 { font-size:22px; margin:26px 0 6px; }
   #busy { position:fixed; inset:0; background:rgba(0,0,0,.5); color:#fff; display:none; align-items:center; justify-content:center; font-size:26px; z-index:10; text-align:center; padding:20px; }
+  .sheet { background:#fff; border-radius:12px; padding:22px; box-shadow:0 1px 3px rgba(0,0,0,.1); }
+  .title { font-size:32px; font-weight:800; color:#333; letter-spacing:1px; }
+  .sub { font-size:16px; color:#555; margin-bottom:16px; }
+  .row { display:flex; align-items:flex-end; gap:12px; margin:8px 0; }
+  .row label { margin:0 0 8px; width:240px; flex:none; font-size:18px; }
+  .row input { border:0; border-bottom:2px solid #9ca3af; border-radius:0; padding:8px 4px; }
+  .sec { font-weight:800; font-size:20px; color:#333; margin:22px 0 6px; }
+  textarea.lined { border:0; border-radius:0; padding:4px; line-height:40px; font-size:20px; background:#fff repeating-linear-gradient(#fff 0 39px, #9ca3af 39px 40px); min-height:auto; }
+  .slot { margin:18px 0; }
+  .gray { position:relative; background:#e5e7eb; border:1px solid #d1d5db; border-radius:14px; aspect-ratio:3/2; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  .gray img { width:100%; height:100%; object-fit:contain; background:#e5e7eb; }
+  .gray .add { border:0; background:var(--blue); color:#fff; font-size:26px; font-weight:600; padding:22px 34px; border-radius:14px; }
+  .gray .del { position:absolute; top:10px; right:10px; border:0; background:rgba(255,255,255,.9); color:var(--red); font-size:18px; padding:10px 14px; border-radius:10px; }
+  .slot .no { text-align:center; font-weight:800; font-size:22px; margin:8px 0; }
+  .slot textarea { background:var(--yellow); border-color:#e6d36a; }
   .hidden { display:none !important; }
 </style>
 </head>
@@ -64,23 +79,28 @@
     <span id="saved">✓ Gespeichert</span>
   </header>
   <main>
-    <label for="fDatum">Datum</label>
-    <input id="fDatum" type="date">
-    <label for="fObjekt">Objekt / Adresse</label>
-    <input id="fObjekt" type="text" placeholder="z.B. Scharnweberstr. 89">
-    <label for="fTeilnehmer">Teilnehmer</label>
-    <input id="fTeilnehmer" type="text" placeholder="z.B. Herr Aktas, Hausmeister">
-    <label for="fNotiz">Allgemeine Notiz</label>
-    <textarea id="fNotiz"></textarea>
+    <div class="sheet">
+      <div class="title">BEGEHUNG</div>
+      <div class="sub">JP Hausverwaltung GmbH</div>
+      <div class="row"><label for="fDatum">Datum:</label><input id="fDatum" type="date"></div>
+      <div class="row"><label for="fObjekt">Objekt (Nr. + Adresse):</label><input id="fObjekt" type="text"></div>
+      <div class="row"><label for="fBereich">Wohnung / Bereich:</label><input id="fBereich" type="text"></div>
+      <div class="row"><label for="fAnwesend">Anwesend:</label><input id="fAnwesend" type="text"></div>
+      <div class="row"><label for="fAnlass">Anlass:</label><input id="fAnlass" type="text"></div>
+      <div class="sec">FESTSTELLUNGEN</div>
+      <textarea id="fFeststellungen" rows="5" class="lined"></textarea>
+      <div class="sec">NÄCHSTE SCHRITTE (Was / Wer / Bis wann)</div>
+      <textarea id="fSchritte" rows="3" class="lined"></textarea>
+      <div class="sec">NOTIZEN</div>
+      <textarea id="fNotizen" rows="4" class="lined"></textarea>
+    </div>
 
-    <h2>Fotos</h2>
+    <div class="sec" style="margin-top:28px">FOTOS</div>
     <div id="photos"></div>
-    <div id="noPhotos" class="empty">Noch keine Fotos. Unten auf 📷 Foto tippen.</div>
 
     <button class="big grey" id="btnDelete" style="margin-top:40px">Begehung löschen</button>
   </main>
   <div class="bottom">
-    <button class="big" id="btnPhoto">📷 Foto</button>
     <button class="big green" id="btnSend">An Büro senden</button>
   </div>
   <input id="camera" type="file" accept="image/*" capture="environment" class="hidden">

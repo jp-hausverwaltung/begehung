@@ -43,6 +43,8 @@ function fileNameFor(b) { return `${b.datum || todayIso()}_${safeName(b.objekt)}
 function busy(on, text) { $("busy").style.display = on ? "flex" : "none"; if (text) $("busy").textContent = text; }
 
 // ---------- state ----------
+const FIELDS = ["datum","objekt","bereich","anwesend","anlass","feststellungen","schritte","notizen"];
+const fieldId = (k) => "f" + k[0].toUpperCase() + k.slice(1);
 let current = null;      // the Begehung being edited
 let saveTimer = null;
 
@@ -77,7 +79,7 @@ async function showList() {
     div.innerHTML = `<div class="txt"><div class="t1"></div><div class="t2"></div></div>
       <span class="tag ${b.sentAt ? "sent" : ""}">${b.sentAt ? "gesendet" : "offen"}</span>`;
     div.querySelector(".t1").textContent = b.objekt || "(ohne Objekt)";
-    div.querySelector(".t2").textContent = `${deDate(b.datum)} · ${b.photos.length} Fotos`;
+    div.querySelector(".t2").textContent = `${deDate(b.datum)}${b.bereich ? " · " + b.bereich : ""} · ${b.photos.length} Fotos`;
     div.onclick = () => openEdit(b.id);
     list.appendChild(div);
   }
@@ -86,7 +88,8 @@ async function showList() {
 }
 
 async function newBegehung() {
-  const b = { id: uid(), created: Date.now(), updated: Date.now(), datum: todayIso(), objekt: "", teilnehmer: "", notiz: "", photos: [], sentAt: null };
+  const b = { id: uid(), created: Date.now(), updated: Date.now(), datum: todayIso(), photos: [], sentAt: null };
+  for (const k of FIELDS) if (!(k in b)) b[k] = "";
   await dbPut(b);
   openEdit(b.id);
 }
@@ -97,10 +100,7 @@ async function openEdit(id) {
   if (!current) return showList();
   $("listScreen").classList.add("hidden");
   $("editScreen").classList.remove("hidden");
-  $("fDatum").value = current.datum;
-  $("fObjekt").value = current.objekt;
-  $("fTeilnehmer").value = current.teilnehmer;
-  $("fNotiz").value = current.notiz;
+  for (const k of FIELDS) $(fieldId(k)).value = current[k] || "";
   showSaved("ok");
   renderPhotos();
   window.scrollTo(0, 0);
@@ -115,24 +115,33 @@ function photoUrl(p) {
 function renderPhotos() {
   const box = $("photos");
   box.innerHTML = "";
-  $("noPhotos").classList.toggle("hidden", current.photos.length > 0);
-  current.photos.forEach((p, i) => {
-    const card = document.createElement("div");
-    card.className = "card";
-    card.innerHTML = `<div class="head"><span class="num">Foto ${i + 1}</span><button class="small red">Löschen</button></div>
-      <img alt=""><textarea placeholder="Notiz zu Foto ${i + 1}"></textarea>`;
-    card.querySelector("img").src = photoUrl(p);
-    const ta = card.querySelector("textarea");
-    ta.value = p.note || "";
-    ta.oninput = () => { p.note = ta.value; saveSoon(); };
-    card.querySelector("button").onclick = async () => {
-      if (!confirm(`Foto ${i + 1} wirklich löschen?`)) return;
-      current.photos.splice(i, 1);
-      await saveNow();
-      renderPhotos();
-    };
-    box.appendChild(card);
-  });
+  // all photos + always one empty gray box at the end
+  for (let i = 0; i <= current.photos.length; i++) {
+    const p = current.photos[i];
+    const slot = document.createElement("div");
+    slot.className = "slot";
+    slot.innerHTML = `<div class="gray"></div><div class="no">${i + 1}.</div>`;
+    const gray = slot.querySelector(".gray");
+    if (!p) {
+      const add = document.createElement("button");
+      add.className = "add"; add.textContent = "📷 Foto hinzufügen";
+      add.onclick = () => $("camera").click();
+      gray.appendChild(add);
+    } else {
+      const img = document.createElement("img"); img.src = photoUrl(p); gray.appendChild(img);
+      const del = document.createElement("button"); del.className = "del"; del.textContent = "Löschen";
+      del.onclick = async () => {
+        if (!confirm(`Foto ${i + 1} wirklich löschen?`)) return;
+        current.photos.splice(i, 1); await saveNow(); renderPhotos();
+      };
+      gray.appendChild(del);
+      const ta = document.createElement("textarea");
+      ta.placeholder = `Notiz zu Foto ${i + 1}`; ta.value = p.note || "";
+      ta.oninput = () => { p.note = ta.value; saveSoon(); };
+      slot.appendChild(ta);
+    }
+    box.appendChild(slot);
+  }
 }
 
 // resize a camera photo to a smaller JPEG blob
@@ -162,8 +171,8 @@ async function addPhoto(file) {
     current.photos.push({ id: uid(), blob, w, h, note: "" });
     await saveNow();
     renderPhotos();
-    const cards = $("photos").querySelectorAll(".card");
-    cards[cards.length - 1].scrollIntoView({ behavior: "smooth" });
+    const slots = $("photos").querySelectorAll(".slot");
+    slots[slots.length - 2].scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) {
     alert("Foto konnte nicht gespeichert werden: " + e.message);
   } finally { busy(false); }
@@ -186,66 +195,87 @@ function blobToDataUrl(blob) {
 async function buildPdf(b) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: "mm", format: "a4" });
-  const W = 210, M = 15, CW = W - 2 * M;
+  const W = 210, M = 20, CW = W - 2 * M;
+  const LINE = [156, 163, 175];
 
   function footer() {
     const n = doc.getNumberOfPages();
     for (let i = 1; i <= n; i++) {
       doc.setPage(i);
-      doc.setFontSize(9); doc.setTextColor(120);
-      doc.text(`JP Hausverwaltung GmbH · Begehung ${b.objekt || ""} · ${deDate(b.datum)}`, M, 290);
-      doc.text(`Seite ${i} von ${n}`, W - M, 290, { align: "right" });
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(130);
+      doc.text("JP Hausverwaltung GmbH  |  Begehung", M, 287);
+      doc.text(`Seite ${i}`, W - M, 287, { align: "right" });
     }
   }
+  function newPageIfNeeded(y, need) { if (y + need > 278) { doc.addPage(); return 22; } return y; }
 
-  // page 1: header + fields
-  let y = M;
-  if (logoData) { doc.addImage(logoData, logoData.startsWith("data:image/jpeg") ? "JPEG" : "PNG", W - M - 25, y, 25, 25); }
-  doc.setTextColor(31, 58, 95); doc.setFontSize(20); doc.setFont("helvetica", "bold");
-  doc.text("Begehungsprotokoll", M, y + 10);
-  doc.setFontSize(11); doc.setFont("helvetica", "normal"); doc.setTextColor(80);
-  doc.text("JP Hausverwaltung GmbH", M, y + 17);
-  y += 34;
+  // ---- page 1 ----
+  let y = 22;
+  if (logoData) doc.addImage(logoData, logoData.startsWith("data:image/jpeg") ? "JPEG" : "PNG", W - M - 22, 14, 22, 22);
+  doc.setTextColor(50); doc.setFont("helvetica", "bold"); doc.setFontSize(20);
+  doc.text("BEGEHUNG", M, y);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(80);
+  doc.text("JP Hausverwaltung GmbH", M, y + 5);
+  y += 18;
 
-  doc.setTextColor(0); doc.setFontSize(12);
-  const rows = [["Datum", deDate(b.datum)], ["Objekt / Adresse", b.objekt], ["Teilnehmer", b.teilnehmer], ["Anzahl Fotos", String(b.photos.length)]];
+  const rows = [["Datum:", deDate(b.datum)], ["Objekt (Nr. + Adresse):", b.objekt], ["Wohnung / Bereich:", b.bereich], ["Anwesend:", b.anwesend], ["Anlass:", b.anlass]];
+  const VX = M + 55;
   for (const [k, v] of rows) {
-    doc.setFont("helvetica", "bold"); doc.text(k + ":", M, y);
-    doc.setFont("helvetica", "normal");
-    const lines = doc.splitTextToSize(v || "-", CW - 45);
-    doc.text(lines, M + 45, y);
-    y += 7 * lines.length + 2;
-  }
-  if (b.notiz && b.notiz.trim()) {
-    y += 4;
-    doc.setFont("helvetica", "bold"); doc.text("Allgemeine Notiz:", M, y); y += 7;
-    doc.setFont("helvetica", "normal");
-    const lines = doc.splitTextToSize(b.notiz, CW);
-    for (const line of lines) { if (y > 280) { doc.addPage(); y = M; } doc.text(line, M, y); y += 6; }
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(40);
+    doc.text(k, M, y);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(0);
+    const lines = doc.splitTextToSize(v || "", W - M - VX);
+    lines.forEach((ln, i) => {
+      doc.text(ln, VX + 1, y - 1 + i * 6);
+      doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(VX, y + 1 + i * 6, W - M, y + 1 + i * 6);
+    });
+    if (!lines.length) { doc.setDrawColor(...LINE); doc.line(VX, y + 1, W - M, y + 1); }
+    y += Math.max(1, lines.length) * 6 + 4;
   }
 
-  // photos: 2 per page, each with number and yellow note
-  const slotH = 130;     // height per photo slot
+  function section(title, text, minLines) {
+    y = newPageIfNeeded(y + 4, 20);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(40);
+    doc.text(title, M, y); y += 3;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(0);
+    const lines = doc.splitTextToSize(text || "", CW);
+    const n = Math.max(minLines, lines.length);
+    for (let i = 0; i < n; i++) {
+      y = newPageIfNeeded(y, 9);
+      y += 8;
+      if (lines[i]) doc.text(lines[i], M + 1, y - 1.5);
+      doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(M, y, W - M, y);
+    }
+    y += 6;
+  }
+  section("FESTSTELLUNGEN", b.feststellungen, 5);
+  section("NÄCHSTE SCHRITTE (Was / Wer / Bis wann)", b.schritte, 3);
+  section("NOTIZEN", b.notizen, 4);
+
+  // ---- photo pages: 2 per page, gray box, number, yellow note ----
+  const BOX_H = 95;
   for (let i = 0; i < b.photos.length; i++) {
     const p = b.photos[i];
-    if (i % 2 === 0) { doc.addPage(); y = M; }
-    doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(31, 58, 95);
-    doc.text(`Foto ${i + 1}`, M, y + 5);
-    doc.setTextColor(0);
-    const noteLines = p.note && p.note.trim() ? doc.splitTextToSize(p.note, CW - 6).slice(0, 5) : [];
-    const noteH = noteLines.length ? noteLines.length * 5 + 5 : 0;
-    const maxW = CW, maxH = slotH - 10 - noteH - 4;
-    const ratio = Math.min(maxW / p.w, maxH / p.h);
+    if (i % 2 === 0) { doc.addPage(); y = 18; }
+    doc.setFillColor(229, 231, 235); doc.setDrawColor(209, 213, 219);
+    doc.roundedRect(M, y, CW, BOX_H, 3, 3, "FD");
+    const ratio = Math.min((CW - 4) / p.w, (BOX_H - 4) / p.h);
     const iw = p.w * ratio, ih = p.h * ratio;
-    const data = await blobToDataUrl(p.blob);
-    doc.addImage(data, "JPEG", M + (CW - iw) / 2, y + 8, iw, ih);
-    let ny = y + 8 + ih + 3;
-    if (noteLines.length) {
-      doc.setFillColor(255, 243, 163); doc.rect(M, ny, CW, noteH, "F");
-      doc.setFont("helvetica", "normal"); doc.setFontSize(11);
-      doc.text(noteLines, M + 3, ny + 5.5);
+    doc.addImage(await blobToDataUrl(p.blob), "JPEG", M + (CW - iw) / 2, y + (BOX_H - ih) / 2, iw, ih);
+    y += BOX_H + 6;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(30);
+    doc.text(`${i + 1}.`, W / 2, y, { align: "center" });
+    y += 3;
+    const note = (p.note || "").trim();
+    if (note) {
+      doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+      const lines = doc.splitTextToSize(note, CW - 6).slice(0, 3);
+      const nh = lines.length * 4.6 + 4;
+      doc.setFillColor(255, 243, 163); doc.rect(M, y, CW, nh, "F");
+      doc.setTextColor(0); doc.text(lines, M + 3, y + 5);
+      y += nh;
     }
-    y += slotH + 8;
+    y += 12;
   }
 
   footer();
@@ -305,7 +335,6 @@ async function init() {
 
   $("btnNew").onclick = newBegehung;
   $("btnBack").onclick = showList;
-  $("btnPhoto").onclick = () => $("camera").click();
   $("camera").onchange = (e) => { addPhoto(e.target.files[0]); e.target.value = ""; };
   $("btnSend").onclick = sendCurrent;
   $("btnSendToday").onclick = sendToday;
@@ -314,10 +343,7 @@ async function init() {
     if (!current.sentAt && !confirm("Diese Begehung wurde noch NICHT gesendet. Wirklich löschen?")) return;
     await dbDelete(current.id); current = null; showList();
   };
-  bindField("fDatum", "datum");
-  bindField("fObjekt", "objekt");
-  bindField("fTeilnehmer", "teilnehmer");
-  bindField("fNotiz", "notiz");
+  for (const k of FIELDS) bindField(fieldId(k), k);
   // save right away if the app is closed or put in the background
   document.addEventListener("visibilitychange", () => { if (document.hidden) saveNow(); });
   window.addEventListener("pagehide", saveNow);
