@@ -101,8 +101,12 @@ async function openEdit(id) {
   $("listScreen").classList.add("hidden");
   $("editScreen").classList.remove("hidden");
   for (const k of FIELDS) $(fieldId(k)).value = current[k] || "";
+  if (!current.ink) current.ink = [];
+  undoStack = [];
   showSaved("ok");
   renderPhotos();
+  fitSheet();
+  $("sheetInk")._redraw && $("sheetInk")._redraw();
   window.scrollTo(0, 0);
 }
 
@@ -135,10 +139,14 @@ function renderPhotos() {
         current.photos.splice(i, 1); await saveNow(); renderPhotos();
       };
       gray.appendChild(del);
+      const wrap = document.createElement("div"); wrap.className = "notewrap";
       const ta = document.createElement("textarea");
-      ta.placeholder = `Notiz zu Foto ${i + 1}`; ta.value = p.note || "";
+      ta.placeholder = `Notiz zu Foto ${i + 1} (Stift oder tippen)`; ta.value = p.note || "";
       ta.oninput = () => { p.note = ta.value; saveSoon(); };
-      slot.appendChild(ta);
+      const cv = document.createElement("canvas"); cv.className = "ink";
+      if (!p.ink) p.ink = [];
+      wrap.appendChild(ta); wrap.appendChild(cv); slot.appendChild(wrap);
+      attachInk(cv, () => p.ink, NOTE_W);
     }
     box.appendChild(slot);
   }
@@ -197,6 +205,7 @@ async function buildPdf(b) {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const W = 210, M = 20, CW = W - 2 * M;
   const LINE = [156, 163, 175];
+  let y = 18;
 
   function footer() {
     const n = doc.getNumberOfPages();
@@ -209,55 +218,60 @@ async function buildPdf(b) {
   }
   function newPageIfNeeded(y, need) { if (y + need > 278) { doc.addPage(); return 22; } return y; }
 
-  // ---- page 1 ----
-  let y = 22;
-  if (logoData) doc.addImage(logoData, logoData.startsWith("data:image/jpeg") ? "JPEG" : "PNG", W - M - 22, 14, 22, 22);
-  doc.setTextColor(50); doc.setFont("helvetica", "bold"); doc.setFontSize(20);
-  doc.text("BEGEHUNG", M, y);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(80);
-  doc.text("JP Hausverwaltung GmbH", M, y + 5);
-  y += 18;
-
-  const rows = [["Datum:", deDate(b.datum)], ["Objekt (Nr. + Adresse):", b.objekt], ["Wohnung / Bereich:", b.bereich], ["Anwesend:", b.anwesend], ["Anlass:", b.anlass]];
-  const VX = M + 55;
-  for (const [k, v] of rows) {
-    doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(40);
-    doc.text(k, M, y);
-    doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(0);
-    const lines = doc.splitTextToSize(v || "", W - M - VX);
-    lines.forEach((ln, i) => {
-      doc.text(ln, VX + 1, y - 1 + i * 6);
-      doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(VX, y + 1 + i * 6, W - M, y + 1 + i * 6);
-    });
-    if (!lines.length) { doc.setDrawColor(...LINE); doc.line(VX, y + 1, W - M, y + 1); }
-    y += Math.max(1, lines.length) * 6 + 4;
-  }
-
-  function section(title, text, minLines) {
-    y = newPageIfNeeded(y + 4, 20);
-    doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(40);
-    doc.text(title, M, y); y += 3;
-    doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(0);
-    const lines = doc.splitTextToSize(text || "", CW);
-    const n = Math.max(minLines, lines.length);
-    for (let i = 0; i < n; i++) {
-      y = newPageIfNeeded(y, 9);
-      y += 8;
-      if (lines[i]) doc.text(lines[i], M + 1, y - 1.5);
-      doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(M, y, W - M, y);
+  // ---- page 1: same mm layout as the sheet on screen ----
+  function drawInk(strokes, x0, y0, w, h, lw) {
+    doc.setDrawColor(11, 42, 111); doc.setLineWidth(lw); doc.setLineCap("round"); doc.setLineJoin("round");
+    for (const st of strokes || []) {
+      if (!st.length) continue;
+      if (st.length === 1) { doc.setFillColor(11, 42, 111); doc.circle(x0 + st[0][0] * w, y0 + st[0][1] * h, lw / 2, "F"); continue; }
+      const segs = [];
+      for (let i = 1; i < st.length; i++) segs.push([(st[i][0] - st[i-1][0]) * w, (st[i][1] - st[i-1][1]) * h]);
+      doc.lines(segs, x0 + st[0][0] * w, y0 + st[0][1] * h, [1, 1], "S", false);
     }
-    y += 6;
   }
-  section("FESTSTELLUNGEN", b.feststellungen, 5);
-  section("NÄCHSTE SCHRITTE (Was / Wer / Bis wann)", b.schritte, 3);
-  section("NOTIZEN", b.notizen, 4);
+  if (logoData) doc.addImage(logoData, logoData.startsWith("data:image/jpeg") ? "JPEG" : "PNG", W - M - 22, 12, 22, 22);
+  doc.setTextColor(43, 47, 51); doc.setFont("helvetica", "bold"); doc.setFontSize(20);
+  doc.text("BEGEHUNG", 20, 15 + 6.5);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(85);
+  doc.text("JP Hausverwaltung GmbH", 20, 23.5 + 3);
+  const fields = [["Datum:", deDate(b.datum), 37], ["Objekt (Nr. + Adresse):", b.objekt, 47], ["Wohnung / Bereich:", b.bereich, 57], ["Anwesend:", b.anwesend, 67], ["Anlass:", b.anlass, 77]];
+  for (const [k, v, ly] of fields) {
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(43, 47, 51);
+    doc.text(k, 20, ly - 1);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(0);
+    if (v) doc.text(doc.splitTextToSize(v, 113)[0], 76, ly - 1.2);
+    doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(75, ly, 190, ly);
+  }
+  function area(title, ty, top, nLines, text) {
+    doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(43, 47, 51);
+    doc.text(title, 20, ty + 3);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(0);
+    const lines = doc.splitTextToSize(text || "", 168);
+    for (let i = 0; i < nLines; i++) {
+      const ly = top + (i + 1) * 8;
+      if (lines[i]) doc.text(lines[i], 21, ly - 2);
+      doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(20, ly, 190, ly);
+    }
+    return lines.slice(nLines);  // text that didn't fit on the lines
+  }
+  const extra = [];
+  extra.push(...area("FESTSTELLUNGEN", 88, 92, 5, b.feststellungen));
+  extra.push(...area("NÄCHSTE SCHRITTE (Was / Wer / Bis wann)", 142, 146, 3, b.schritte));
+  extra.push(...area("NOTIZEN", 180, 184, 4, b.notizen));
+  drawInk(b.ink, 0, 0, SHEET_W, SHEET_H, 0.45);
+  if (extra.length) {   // long typed text: continue on an extra page so nothing is lost
+    doc.addPage(); let yy = 22;
+    doc.setFont("helvetica", "bold"); doc.text("Fortsetzung", 20, yy); yy += 8;
+    doc.setFont("helvetica", "normal");
+    for (const ln of extra) { if (yy > 278) { doc.addPage(); yy = 22; } doc.text(ln, 20, yy); yy += 6; }
+  }
 
-  // ---- photo pages: 2 per page, gray box, number, yellow note ----
-  const BOX_H = 95;
+  // ---- photo pages: 2 per page, gray box, number, yellow note (typed + handwriting) ----
+  const BOX_H = 88;
   for (let i = 0; i < b.photos.length; i++) {
     const p = b.photos[i];
     if (i % 2 === 0) { doc.addPage(); y = 18; }
-    doc.setFillColor(229, 231, 235); doc.setDrawColor(209, 213, 219);
+    doc.setFillColor(229, 231, 235); doc.setDrawColor(209, 213, 219); doc.setLineWidth(0.2);
     doc.roundedRect(M, y, CW, BOX_H, 3, 3, "FD");
     const ratio = Math.min((CW - 4) / p.w, (BOX_H - 4) / p.h);
     const iw = p.w * ratio, ih = p.h * ratio;
@@ -267,15 +281,15 @@ async function buildPdf(b) {
     doc.text(`${i + 1}.`, W / 2, y, { align: "center" });
     y += 3;
     const note = (p.note || "").trim();
-    if (note) {
-      doc.setFont("helvetica", "normal"); doc.setFontSize(10);
-      const lines = doc.splitTextToSize(note, CW - 6).slice(0, 3);
-      const nh = lines.length * 4.6 + 4;
-      doc.setFillColor(255, 243, 163); doc.rect(M, y, CW, nh, "F");
-      doc.setTextColor(0); doc.text(lines, M + 3, y + 5);
-      y += nh;
+    if (note || (p.ink && p.ink.length)) {
+      doc.setFillColor(255, 246, 191); doc.rect(M, y, NOTE_W, NOTE_H, "F");
+      if (note) {
+        doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(0);
+        doc.text(doc.splitTextToSize(note, NOTE_W - 6).slice(0, 4), M + 3, y + 5);
+      }
+      drawInk(p.ink, M, y, NOTE_W, NOTE_H, 0.4);
     }
-    y += 12;
+    y += NOTE_H + 12;
   }
 
   footer();
@@ -327,7 +341,125 @@ function bindField(id, key) {
   $(id).addEventListener("input", () => { if (current) { current[key] = $(id).value; saveSoon(); } });
 }
 
+
+// ---------- handwriting (ink) ----------
+// Strokes are stored as points normalized to 0..1 of their area, so they can be
+// redrawn at any screen size and placed exactly in the PDF. Only the pen draws;
+// fingers scroll, and a short finger tap focuses the field underneath.
+const SHEET_W = 210, SHEET_H = 232;   // mm, page-1 sheet
+const NOTE_W = 170, NOTE_H = 24;      // mm, yellow note under each photo
+let undoStack = [];                    // [{strokes}] arrays that got a stroke last
+
+function attachInk(canvas, getStrokes, widthMm) {
+  let drawing = null;
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(1, Math.round(r.width * dpr));
+    canvas.height = Math.max(1, Math.round(r.height * dpr));
+    redraw();
+  }
+  function redraw() {
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#0b2a6f";
+    ctx.lineWidth = Math.max(1.5, canvas.width / widthMm * 0.45);
+    for (const st of getStrokes()) {
+      if (st.length < 2) { if (st.length === 1) { ctx.beginPath(); ctx.arc(st[0][0]*canvas.width, st[0][1]*canvas.height, ctx.lineWidth/2, 0, 7); ctx.fillStyle = ctx.strokeStyle; ctx.fill(); } continue; }
+      ctx.beginPath();
+      ctx.moveTo(st[0][0] * canvas.width, st[0][1] * canvas.height);
+      for (let i = 1; i < st.length; i++) ctx.lineTo(st[i][0] * canvas.width, st[i][1] * canvas.height);
+      ctx.stroke();
+    }
+  }
+  function pt(e) {
+    const r = canvas.getBoundingClientRect();
+    return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+  }
+  let tap = null;
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "pen") {
+      e.preventDefault();
+      try { canvas.setPointerCapture(e.pointerId); } catch (er) {}
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // no keyboard while writing
+      drawing = [pt(e)];
+      getStrokes().push(drawing);
+      redraw();
+    } else if (!penActive()) {
+      tap = { x: e.clientX, y: e.clientY, t: Date.now() };
+    }
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drawing || e.pointerType !== "pen") return;
+    e.preventDefault();
+    let evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    if (!evs.length) evs = [e];
+    for (const ce of evs) drawing.push(pt(ce));
+    redraw();
+  });
+  const end = (e) => {
+    if (drawing) {
+      drawing = null;
+      undoStack.push(getStrokes());
+      saveSoon();
+      return;
+    }
+    // finger tap (not a scroll) on the sheet: focus the text field under the finger
+    if (tap && e.pointerType !== "pen" && !penActive() && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10 && Date.now() - tap.t < 500) {
+      const el = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.matches && x.matches("input, textarea"));
+      if (el) { el.focus(); if (el.type === "date" && el.showPicker) { try { el.showPicker(); } catch (er) {} } }
+    }
+    tap = null;
+  };
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", () => { drawing = null; tap = null; });
+  new ResizeObserver(resize).observe(canvas);
+  canvas._redraw = redraw;
+  return redraw;
+}
+
+function undoInk() {
+  const arr = undoStack.pop();
+  if (!arr || !arr.length) return;
+  arr.pop();
+  saveSoon();
+  document.querySelectorAll("canvas.ink").forEach((c) => c._redraw && c._redraw());
+}
+
+// scale the A4 sheet to the screen width
+function fitSheet() {
+  const sheet = $("sheet"), wrap = sheet.parentElement;
+  const s = wrap.clientWidth / sheet.offsetWidth;
+  sheet.style.transform = `scale(${s})`;
+  wrap.style.height = sheet.offsetHeight * s + "px";
+}
+
+// ---------- palm rejection for the S Pen ----------
+// While the pen is on or near the screen, finger/palm touches are ignored,
+// so a resting hand can't move the cursor or tap buttons.
+let lastPen = 0;
+const PEN_WINDOW_MS = 1500;
+const penActive = () => Date.now() - lastPen < PEN_WINDOW_MS;
+function setupPalmRejection() {
+  const markPen = (e) => { if (e.pointerType === "pen") lastPen = Date.now(); };
+  for (const t of ["pointerdown", "pointermove", "pointerup", "pointerover"]) document.addEventListener(t, markPen, true);
+  const blockTouch = (e) => {
+    if (!penActive()) return;
+    const isTouch = e.pointerType ? e.pointerType === "touch" : (e.type.startsWith("touch"));
+    if (isTouch && e.cancelable) { e.preventDefault(); e.stopPropagation(); }
+  };
+  document.addEventListener("touchend", blockTouch, { capture: true, passive: false });
+  document.addEventListener("click", blockTouch, true);
+  document.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" && penActive()) e.preventDefault(); }, true);
+}
+
 async function init() {
+  setupPalmRejection();
+  const sheet = $("sheet"), wrap = document.createElement("div");
+  wrap.className = "sheetwrap"; sheet.parentNode.insertBefore(wrap, sheet); wrap.appendChild(sheet);
+  attachInk($("sheetInk"), () => (current ? current.ink : []), SHEET_W);
+  window.addEventListener("resize", () => { if (current) fitSheet(); });
+  $("btnUndo").onclick = undoInk;
   await openDb();
   // ask Android not to clear our storage when space runs low
   if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (e) {} }
