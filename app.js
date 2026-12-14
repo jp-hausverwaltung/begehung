@@ -64,6 +64,36 @@ async function saveNow() {
 function saveSoon() { showSaved("saving"); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); }
 
 // ---------- list screen ----------
+let selectMode = false, selected = new Set(), listCache = [];
+function updateSelBar() {
+  const n = selected.size;
+  $("selCount").textContent = `${n} ausgewählt`;
+  $("btnSelDelete").disabled = $("btnSelSend").disabled = n === 0;
+  $("btnSelAll").textContent = n && n === listCache.length ? "Keine" : "Alle";
+}
+function exitSelect() { selectMode = false; selected.clear(); showList(); }
+async function deleteSelected() {
+  const items = listCache.filter((b) => selected.has(b.id));
+  if (!items.length) return;
+  const unsent = items.filter((b) => !b.sentAt).length;
+  let msg = `${items.length} Begehung(en) wirklich löschen?`;
+  if (unsent) msg += `\n\nAchtung: ${unsent} davon wurde(n) noch NICHT gesendet.`;
+  if (!confirm(msg)) return;
+  for (const b of items) await dbDelete(b.id);
+  exitSelect();
+}
+async function sendSelected() {
+  const items = listCache.filter((b) => selected.has(b.id));
+  if (!items.length) return;
+  busy(true, `${items.length} PDF(s) werden erstellt ...`);
+  const files = [];
+  try { for (const b of items) files.push(await buildPdf(b)); }
+  catch (e) { busy(false); alert("PDF-Fehler: " + e.message); return; }
+  busy(false);
+  const ok = await shareFiles(files, items.length === 1 ? files[0].name : `Begehungen (${items.length})`);
+  if (ok) { for (const b of items) { b.sentAt = Date.now(); await dbPut(b); } exitSelect(); }
+}
+
 async function showList() {
   await saveNow();
   current = null;
@@ -73,18 +103,33 @@ async function showList() {
   const list = $("list");
   list.innerHTML = "";
   if (!all.length) list.innerHTML = '<div class="empty"><b>Noch keine Begehungen</b>Oben auf „+ Neue Begehung" tippen.</div>';
+  list.classList.toggle("selecting", selectMode);
   for (const b of all) {
     const div = document.createElement("div");
-    div.className = "item";
-    div.innerHTML = `<div class="txt"><div class="t1"></div><div class="t2"></div></div>
+    div.className = "item" + (selected.has(b.id) ? " sel" : "");
+    div.innerHTML = `<span class="check">✓</span><div class="txt"><div class="t1"></div><div class="t2"></div></div>
       <span class="tag ${b.sentAt ? "sent" : ""}">${b.sentAt ? "gesendet" : "offen"}</span>`;
     div.querySelector(".t1").textContent = b.objekt || "(ohne Objekt)";
     div.querySelector(".t2").textContent = `${deDate(b.datum)}${b.bereich ? " · " + b.bereich : ""} · ${b.photos.length} Fotos`;
-    div.onclick = () => openEdit(b.id);
+    div.onclick = () => {
+      if (!selectMode) return openEdit(b.id);
+      selected.has(b.id) ? selected.delete(b.id) : selected.add(b.id);
+      div.classList.toggle("sel", selected.has(b.id));
+      updateSelBar();
+    };
+    // long press also starts selecting
+    let lp;
+    div.addEventListener("pointerdown", () => { lp = setTimeout(() => { if (!selectMode) { selectMode = true; selected.add(b.id); showList(); } }, 600); });
+    for (const t of ["pointerup", "pointerleave", "pointercancel", "pointermove"]) div.addEventListener(t, () => clearTimeout(lp));
     list.appendChild(div);
   }
+  listCache = all;
+  $("btnSelect").textContent = selectMode ? "Fertig" : "Auswählen";
+  $("btnSelect").classList.toggle("hidden", !all.length);
+  $("selBar").classList.toggle("hidden", !selectMode);
+  updateSelBar();
   const todays = all.filter((b) => b.datum === todayIso());
-  $("btnSendToday").classList.toggle("hidden", todays.length < 2);
+  $("btnSendToday").classList.toggle("hidden", todays.length < 2 || selectMode);
 }
 
 async function newBegehung() {
@@ -96,6 +141,7 @@ async function newBegehung() {
 
 // ---------- edit screen ----------
 async function openEdit(id) {
+  selectMode = false; selected.clear();
   current = await dbGet(id);
   if (!current) return showList();
   $("listScreen").classList.add("hidden");
@@ -548,6 +594,10 @@ async function init() {
   $("camera").onchange = (e) => { addPhoto(e.target.files[0]); e.target.value = ""; };
   $("btnSend").onclick = sendCurrent;
   $("btnSendToday").onclick = sendToday;
+  $("btnSelect").onclick = () => { if (selectMode) exitSelect(); else { selectMode = true; selected.clear(); showList(); } };
+  $("btnSelAll").onclick = () => { if (selected.size === listCache.length) selected.clear(); else listCache.forEach((b) => selected.add(b.id)); showList(); };
+  $("btnSelDelete").onclick = deleteSelected;
+  $("btnSelSend").onclick = sendSelected;
   $("btnDelete").onclick = async () => {
     if (!confirm("Sicher? Diese Begehung wird komplett gelöscht.")) return;
     if (!current.sentAt && !confirm("Diese Begehung wurde noch NICHT gesendet. Wirklich löschen?")) return;
