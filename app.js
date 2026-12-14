@@ -343,15 +343,25 @@ function bindField(id, key) {
 
 
 // ---------- handwriting (ink) ----------
-// Strokes are stored as points normalized to 0..1 of their area, so they can be
-// redrawn at any screen size and placed exactly in the PDF. Only the pen draws;
-// fingers scroll, and a short finger tap focuses the field underneath.
+// Three modes (toolbar): "pen" = write, "erase" = wipe strokes, "type" = keyboard.
+// Strokes are stored as points normalized 0..1 of their area (screen-size independent, exact in the PDF).
 const SHEET_W = 210, SHEET_H = 232;   // mm, page-1 sheet
 const NOTE_W = 170, NOTE_H = 24;      // mm, yellow note under each photo
-let undoStack = [];                    // [{strokes}] arrays that got a stroke last
+const PALM_PX = 28;                   // touch contacts wider than this are treated as a hand/palm
+let inkMode = "pen";
+let undoStack = [];                   // {type:"add"|"erase", arr, items}
+
+function setMode(m) {
+  inkMode = m;
+  document.body.dataset.mode = m;
+  document.querySelectorAll(".modebtn").forEach((x) => x.classList.toggle("on", x.dataset.mode === m));
+  if (m !== "type" && document.activeElement && document.activeElement.blur) document.activeElement.blur();
+}
 
 function attachInk(canvas, getStrokes, widthMm) {
-  let drawing = null;
+  let drawing = null, drawId = null, erasing = null;
+  const touches = new Map();          // active finger/palm contacts
+  let scroll = null;                  // two-finger scroll state
   function resize() {
     const r = canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
@@ -362,11 +372,12 @@ function attachInk(canvas, getStrokes, widthMm) {
   function redraw() {
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#0b2a6f";
+    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = ctx.fillStyle = "#0b2a6f";
     ctx.lineWidth = Math.max(1.5, canvas.width / widthMm * 0.45);
     for (const st of getStrokes()) {
-      if (st.length < 2) { if (st.length === 1) { ctx.beginPath(); ctx.arc(st[0][0]*canvas.width, st[0][1]*canvas.height, ctx.lineWidth/2, 0, 7); ctx.fillStyle = ctx.strokeStyle; ctx.fill(); } continue; }
+      if (!st.length) continue;
       ctx.beginPath();
+      if (st.length === 1) { ctx.arc(st[0][0] * canvas.width, st[0][1] * canvas.height, ctx.lineWidth / 2, 0, 7); ctx.fill(); continue; }
       ctx.moveTo(st[0][0] * canvas.width, st[0][1] * canvas.height);
       for (let i = 1; i < st.length; i++) ctx.lineTo(st[i][0] * canvas.width, st[i][1] * canvas.height);
       ctx.stroke();
@@ -376,52 +387,77 @@ function attachInk(canvas, getStrokes, widthMm) {
     const r = canvas.getBoundingClientRect();
     return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
   }
-  let tap = null;
-  canvas.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "pen") {
-      e.preventDefault();
-      try { canvas.setPointerCapture(e.pointerId); } catch (er) {}
-      if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // no keyboard while writing
-      drawing = [pt(e)];
-      getStrokes().push(drawing);
-      redraw();
-    } else if (!penActive()) {
-      tap = { x: e.clientX, y: e.clientY, t: Date.now() };
+  function eraseAt(e) {
+    const r = canvas.getBoundingClientRect();
+    const rad = 14;                          // px on screen
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    const arr = getStrokes();
+    let hit = false;
+    for (let i = arr.length - 1; i >= 0; i--) {
+      if (arr[i].some((p) => Math.hypot(p[0] * r.width - x, p[1] * r.height - y) < rad)) {
+        erasing.items.push([i, arr[i]]); arr.splice(i, 1); hit = true;
+      }
     }
+    if (hit) redraw();
+  }
+  const isEraserPen = (e) => e.pointerType === "pen" && (e.button === 5 || (e.buttons & 32) || (e.buttons & 2));
+  const isPalm = (e) => e.pointerType === "touch" && (e.width > PALM_PX || e.height > PALM_PX);
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (inkMode === "type") return;
+    e.preventDefault();
+    if (e.pointerType === "pen") lastPen = Date.now();
+    if (e.pointerType === "touch") {
+      if (isPalm(e)) return;                  // resting hand: ignore completely
+      touches.set(e.pointerId, { y: e.clientY });
+      // with a real S Pen in use, fingers only scroll; otherwise two fingers scroll
+      if (penActive() || touches.size >= 2) {
+        if (drawing && drawId !== null && touches.size >= 2) { const arr = getStrokes(); if (arr[arr.length - 1] === drawing) arr.pop(); drawing = null; drawId = null; redraw(); }
+        scroll = { y: avgY() };
+        return;
+      }
+    }
+    if (drawing || erasing) return;          // only one writing contact at a time
+    try { canvas.setPointerCapture(e.pointerId); } catch (er) {}
+    drawId = e.pointerId;
+    if (inkMode === "erase" || isEraserPen(e)) { erasing = { type: "erase", arr: getStrokes(), items: [] }; eraseAt(e); }
+    else { drawing = [pt(e)]; getStrokes().push(drawing); redraw(); }
   });
+  function avgY() { let s = 0; for (const t of touches.values()) s += t.y; return s / touches.size; }
   canvas.addEventListener("pointermove", (e) => {
-    if (!drawing || e.pointerType !== "pen") return;
+    if (inkMode === "type") return;
+    if (e.pointerType === "pen") lastPen = Date.now();
+    if (e.pointerType === "touch" && touches.has(e.pointerId)) {
+      touches.get(e.pointerId).y = e.clientY;
+      if (scroll && touches.size >= 1 && (touches.size >= 2 || penActive())) { const ny = avgY(); window.scrollBy(0, scroll.y - ny); scroll.y = ny; return; }
+    }
+    if (e.pointerId !== drawId) return;
     e.preventDefault();
     let evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     if (!evs.length) evs = [e];
-    for (const ce of evs) drawing.push(pt(ce));
-    redraw();
+    if (erasing) { for (const ce of evs) eraseAt(ce); return; }
+    if (drawing) { for (const ce of evs) drawing.push(pt(ce)); redraw(); }
   });
   const end = (e) => {
-    if (drawing) {
-      drawing = null;
-      undoStack.push(getStrokes());
-      saveSoon();
-      return;
-    }
-    // finger tap (not a scroll) on the sheet: focus the text field under the finger
-    if (tap && e.pointerType !== "pen" && !penActive() && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10 && Date.now() - tap.t < 500) {
-      const el = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.matches && x.matches("input, textarea"));
-      if (el) { el.focus(); if (el.type === "date" && el.showPicker) { try { el.showPicker(); } catch (er) {} } }
-    }
-    tap = null;
+    touches.delete(e.pointerId);
+    if (touches.size === 0) scroll = null;
+    if (e.pointerId !== drawId) return;
+    drawId = null;
+    if (drawing) { undoStack.push({ type: "add", arr: getStrokes(), stroke: drawing }); drawing = null; saveSoon(); }
+    if (erasing) { if (erasing.items.length) { undoStack.push(erasing); saveSoon(); } erasing = null; }
   };
   canvas.addEventListener("pointerup", end);
-  canvas.addEventListener("pointercancel", () => { drawing = null; tap = null; });
+  canvas.addEventListener("pointercancel", end);
   new ResizeObserver(resize).observe(canvas);
   canvas._redraw = redraw;
   return redraw;
 }
 
 function undoInk() {
-  const arr = undoStack.pop();
-  if (!arr || !arr.length) return;
-  arr.pop();
+  const act = undoStack.pop();
+  if (!act) return;
+  if (act.type === "add") { const i = act.arr.lastIndexOf(act.stroke); if (i >= 0) act.arr.splice(i, 1); }
+  else { for (const [i, st] of act.items.slice().reverse()) act.arr.splice(i, 0, st); }
   saveSoon();
   document.querySelectorAll("canvas.ink").forEach((c) => c._redraw && c._redraw());
 }
@@ -441,16 +477,12 @@ let lastPen = 0;
 const PEN_WINDOW_MS = 1500;
 const penActive = () => Date.now() - lastPen < PEN_WINDOW_MS;
 function setupPalmRejection() {
-  const markPen = (e) => { if (e.pointerType === "pen") lastPen = Date.now(); };
-  for (const t of ["pointerdown", "pointermove", "pointerup", "pointerover"]) document.addEventListener(t, markPen, true);
-  const blockTouch = (e) => {
-    if (!penActive()) return;
-    const isTouch = e.pointerType ? e.pointerType === "touch" : (e.type.startsWith("touch"));
-    if (isTouch && e.cancelable) { e.preventDefault(); e.stopPropagation(); }
-  };
-  document.addEventListener("touchend", blockTouch, { capture: true, passive: false });
-  document.addEventListener("click", blockTouch, true);
-  document.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" && penActive()) e.preventDefault(); }, true);
+  // In Stift/Radierer mode the page must not move under the pen or a resting hand.
+  // One-finger/hand drags are blocked everywhere on the edit screen; two fingers still scroll.
+  document.addEventListener("touchmove", (e) => {
+    if (inkMode === "type" || $("editScreen").classList.contains("hidden")) return;
+    if (e.touches.length < 2 && e.cancelable) e.preventDefault();
+  }, { passive: false });
 }
 
 async function init() {
@@ -460,6 +492,8 @@ async function init() {
   attachInk($("sheetInk"), () => (current ? current.ink : []), SHEET_W);
   window.addEventListener("resize", () => { if (current) fitSheet(); });
   $("btnUndo").onclick = undoInk;
+  document.querySelectorAll(".modebtn").forEach((x) => (x.onclick = () => setMode(x.dataset.mode)));
+  setMode("pen");
   await openDb();
   // ask Android not to clear our storage when space runs low
   if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (e) {} }

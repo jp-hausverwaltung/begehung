@@ -33,6 +33,14 @@
   .empty b { display:block; color:var(--text); font-size:17px; margin-bottom:4px; }
 
   /* sheet (page 1): laid out in real mm of an A4 page, scaled to the screen */
+  .toolbar { position:sticky; top:56px; z-index:4; display:flex; gap:6px; background:var(--bg); padding:8px 0; margin:-8px 0 8px; }
+  .modebtn { flex:1; border:1px solid var(--line); background:#fff; color:var(--text); border-radius:10px; font-size:15px; font-weight:600; padding:10px 6px; }
+  .modebtn.on { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .undo { border:1px solid var(--line); background:#fff; border-radius:10px; font-size:20px; padding:6px 16px; }
+  body[data-mode="type"] .ink { pointer-events:none; }
+  html, body { overscroll-behavior:none; }
+  body[data-mode="pen"] .ink, body[data-mode="erase"] .ink { touch-action:none; }
+  body[data-mode="erase"] .ink { cursor:cell; }
   .inkbar { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:14px; color:var(--muted); margin:0 2px 8px; }
   .sheet { background:#fff; border:1px solid var(--line); border-radius:6px; }
   .a4 { position:relative; width:210mm; height:232mm; transform-origin:0 0; }
@@ -85,7 +93,12 @@
     <span id="saved">✓ Gespeichert</span>
   </header>
   <main>
-    <div class="inkbar"><span>✍️ Mit dem Stift direkt auf das Blatt schreiben. Finger = scrollen / tippen.</span><button class="link" id="btnUndo">↶ Rückgängig</button></div>
+    <div class="toolbar">
+      <button class="modebtn" data-mode="pen">✏️ Stift</button>
+      <button class="modebtn" data-mode="erase">🧽 Radierer</button>
+      <button class="modebtn" data-mode="type">⌨️ Tippen</button>
+      <button class="undo" id="btnUndo">↶</button>
+    </div>
     <div class="sheet a4" id="sheet">
       <div class="t" style="left:20mm;top:15mm;font-size:7mm;font-weight:800">BEGEHUNG</div>
       <div class="t" style="left:20mm;top:23.5mm;font-size:3.2mm;color:#555">JP Hausverwaltung GmbH</div>
@@ -116,7 +129,7 @@
 
 <div id="busy">Bitte warten ...</div>
 
-<script src="jspdf.umd.min.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="jspdf.umd.min.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

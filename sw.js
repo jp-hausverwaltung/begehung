@@ -1,6 +1,6 @@
 // Caches the app files so it opens without internet. Bump VERSION after every change.
-const VERSION = "begehung-v6";
-const FILES = ["./", "index.html", "app.js?v=6", "jspdf.umd.min.js?v=6", "manifest.json", "icon-192.png", "icon-512.png"];
+const VERSION = "begehung-v8";
+const FILES = ["./", "index.html", "app.js?v=8", "jspdf.umd.min.js?v=8", "manifest.json", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES).then(() => c.add("logo.png").catch(() => {}))));
   self.skipWaiting();
