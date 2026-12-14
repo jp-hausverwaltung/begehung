@@ -151,11 +151,22 @@ function renderPhotos() {
       const wrap = document.createElement("div"); wrap.className = "notewrap";
       const ta = document.createElement("textarea");
       ta.placeholder = `Notiz zu Foto ${i + 1} (Stift oder tippen)`; ta.value = p.note || "";
-      ta.oninput = () => { p.note = ta.value; saveSoon(); };
       const cv = document.createElement("canvas"); cv.className = "ink";
       if (!p.ink) p.ink = [];
+      // the note grows with the text and with the handwriting
+      const grow = () => {
+        const w = ta.clientWidth || 1;
+        let inkBottom = 0;
+        for (const st of p.ink) for (const q of st) inkBottom = Math.max(inkBottom, q[1] * w);
+        ta.style.height = "auto";
+        ta.style.height = Math.max(ta.scrollHeight, inkBottom + 40, w * NOTE_H / NOTE_W) + "px";
+        p.noteRefW = w;
+      };
+      ta.oninput = () => { p.note = ta.value; grow(); saveSoon(); };
       wrap.appendChild(ta); wrap.appendChild(cv); slot.appendChild(wrap);
-      attachInk(cv, () => p.ink, NOTE_W);
+      attachInk(cv, () => p.ink, NOTE_W, "#0b2a6f", true);
+      cv._after = grow;
+      requestAnimationFrame(grow);
     }
     box.appendChild(slot);
   }
@@ -275,32 +286,50 @@ async function buildPdf(b) {
     for (const ln of extra) { if (yy > 278) { doc.addPage(); yy = 22; } doc.text(ln, 20, yy); yy += 6; }
   }
 
-  // ---- photo pages: 2 per page, gray box, number, yellow note (typed + handwriting) ----
-  const BOX_H = 88;
+  // ---- photos: full width like on the screen, number, yellow note with ALL lines ----
+  if (b.photos.length) { doc.addPage(); y = 18; }
   for (let i = 0; i < b.photos.length; i++) {
     const p = b.photos[i];
-    if (i % 2 === 0) { doc.addPage(); y = 18; }
+    let ih = CW * p.h / p.w, iw = CW;
+    if (ih > 175) { ih = 175; iw = ih * p.w / p.h; }        // tall photos: limit height (like 70% of the screen)
+    // note layout: same proportions as on the tablet (font 16px, line-height 1.35, padding 10/12px)
+    const k = NOTE_W / (p.noteRefW || 700);                // mm per screen px
+    const fontMm = 16 * k, lh = fontMm * 1.35, padT = 10 * k, padL = 12 * k;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(fontMm / 0.3528);
+    const noteText = p.note || "";
+    const lines = noteText ? doc.splitTextToSize(noteText, NOTE_W - 2 * padL) : [];
+    let inkBottom = 0;
+    for (const st of p.ink || []) for (const q of st) inkBottom = Math.max(inkBottom, q[1] * NOTE_W);
+    const hasNote = lines.length || (p.ink && p.ink.length);
+    const noteH = hasNote ? Math.max(NOTE_H, lines.length * lh + 2 * padT, inkBottom + 3) : 0;
+    const need = ih + 9 + noteH;
+    if (y + need > 278 && y > 18) { doc.addPage(); y = 18; }
+
     doc.setFillColor(229, 231, 235); doc.setDrawColor(209, 213, 219); doc.setLineWidth(0.2);
-    doc.roundedRect(M, y, CW, BOX_H, 3, 3, "FD");
-    const ratio = Math.min((CW - 4) / p.w, (BOX_H - 4) / p.h);
-    const iw = p.w * ratio, ih = p.h * ratio;
-    const ix = M + (CW - iw) / 2, iy = y + (BOX_H - ih) / 2;
-    doc.addImage(await blobToDataUrl(p.blob), "JPEG", ix, iy, iw, ih);
-    drawInk(p.photoInk, ix, iy, iw, ih, 0.6, [224, 0, 0]);
-    y += BOX_H + 6;
+    doc.roundedRect(M, y, CW, ih, 2, 2, "FD");
+    const ix = M + (CW - iw) / 2;
+    doc.addImage(await blobToDataUrl(p.blob), "JPEG", ix, y, iw, ih);
+    drawInk(p.photoInk, ix, y, iw, ih, 0.6, [224, 0, 0]);
+    y += ih + 5;
     doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(30);
     doc.text(`${i + 1}.`, W / 2, y, { align: "center" });
     y += 3;
-    const note = (p.note || "").trim();
-    if (note || (p.ink && p.ink.length)) {
-      doc.setFillColor(255, 246, 191); doc.rect(M, y, NOTE_W, NOTE_H, "F");
-      if (note) {
-        doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(0);
-        doc.text(doc.splitTextToSize(note, NOTE_W - 6).slice(0, 4), M + 3, y + 5);
+    if (hasNote) {
+      let ny = y, rest = noteH;
+      // very long notes continue on the next page
+      doc.setFillColor(255, 246, 191);
+      const boxH = Math.min(rest, 280 - ny);
+      doc.rect(M, ny, NOTE_W, boxH, "F");
+      doc.setFont("helvetica", "normal"); doc.setFontSize(fontMm / 0.3528); doc.setTextColor(0);
+      let ly = ny + padT + fontMm * 0.85;
+      for (const ln of lines) {
+        if (ly > 280) { doc.addPage(); ny = 18; ly = ny + padT + fontMm * 0.85; doc.setFillColor(255, 246, 191); doc.rect(M, ny, NOTE_W, Math.min(260, (lines.length) * lh), "F"); }
+        doc.text(ln, M + padL, ly); ly += lh;
       }
-      drawInk(p.ink, M, y, NOTE_W, NOTE_H, 0.4);
+      drawInk(p.ink, M, y, NOTE_W, NOTE_W, 0.4);           // uniform: y scaled by width
+      y = Math.max(y + boxH, ly - fontMm * 0.85 + padT);
     }
-    y += NOTE_H + 12;
+    y += 10;
   }
 
   footer();
@@ -369,7 +398,9 @@ function setMode(m) {
   if (m !== "type" && document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
 
-function attachInk(canvas, getStrokes, widthMm, color = "#0b2a6f") {
+function attachInk(canvas, getStrokes, widthMm, color = "#0b2a6f", uniform = false) {
+  // uniform: y is stored relative to the WIDTH too, so the area can grow taller without distorting old strokes
+  const yScale = () => (uniform ? canvas.width : canvas.height);
   let drawing = null, drawId = null, erasing = null;
   const touches = new Map();          // active finger/palm contacts
   let scroll = null;                  // two-finger scroll state
@@ -388,15 +419,17 @@ function attachInk(canvas, getStrokes, widthMm, color = "#0b2a6f") {
     for (const st of getStrokes()) {
       if (!st.length) continue;
       ctx.beginPath();
-      if (st.length === 1) { ctx.arc(st[0][0] * canvas.width, st[0][1] * canvas.height, ctx.lineWidth / 2, 0, 7); ctx.fill(); continue; }
-      ctx.moveTo(st[0][0] * canvas.width, st[0][1] * canvas.height);
-      for (let i = 1; i < st.length; i++) ctx.lineTo(st[i][0] * canvas.width, st[i][1] * canvas.height);
+      const ys = yScale();
+      if (st.length === 1) { ctx.arc(st[0][0] * canvas.width, st[0][1] * ys, ctx.lineWidth / 2, 0, 7); ctx.fill(); continue; }
+      ctx.moveTo(st[0][0] * canvas.width, st[0][1] * ys);
+      for (let i = 1; i < st.length; i++) ctx.lineTo(st[i][0] * canvas.width, st[i][1] * ys);
       ctx.stroke();
     }
   }
   function pt(e) {
     const r = canvas.getBoundingClientRect();
-    return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+    const yy = (e.clientY - r.top) / (uniform ? r.width : r.height);
+    return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(uniform ? 10 : 1, Math.max(0, yy))];
   }
   function eraseAt(e) {
     const r = canvas.getBoundingClientRect();
@@ -405,7 +438,7 @@ function attachInk(canvas, getStrokes, widthMm, color = "#0b2a6f") {
     const arr = getStrokes();
     let hit = false;
     for (let i = arr.length - 1; i >= 0; i--) {
-      if (arr[i].some((p) => Math.hypot(p[0] * r.width - x, p[1] * r.height - y) < rad)) {
+      if (arr[i].some((p) => Math.hypot(p[0] * r.width - x, p[1] * (uniform ? r.width : r.height) - y) < rad)) {
         erasing.items.push([i, arr[i]]); arr.splice(i, 1); hit = true;
       }
     }
@@ -454,7 +487,7 @@ function attachInk(canvas, getStrokes, widthMm, color = "#0b2a6f") {
     if (touches.size === 0) scroll = null;
     if (e.pointerId !== drawId) return;
     drawId = null;
-    if (drawing) { undoStack.push({ type: "add", arr: getStrokes(), stroke: drawing }); drawing = null; saveSoon(); }
+    if (drawing) { undoStack.push({ type: "add", arr: getStrokes(), stroke: drawing }); drawing = null; saveSoon(); if (canvas._after) canvas._after(); }
     if (erasing) { if (erasing.items.length) { undoStack.push(erasing); saveSoon(); } erasing = null; }
   };
   canvas.addEventListener("pointerup", end);
