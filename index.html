@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f3a5f">
+<title>Begehung JP</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --blue:#1f3a5f; --bg:#f3f4f6; --yellow:#fff3a3; --red:#b42318; --green:#127a3a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:#111; font-size:20px; }
+  header { background:var(--blue); color:#fff; padding:16px 20px; display:flex; align-items:center; gap:14px; position:sticky; top:0; z-index:5; }
+  header h1 { font-size:24px; margin:0; flex:1; }
+  header button { background:transparent; color:#fff; border:2px solid #fff; border-radius:10px; font-size:20px; padding:8px 14px; }
+  #saved { font-size:16px; opacity:.9; white-space:nowrap; }
+  main { padding:16px; max-width:900px; margin:0 auto; padding-bottom:140px; }
+  .big { display:block; width:100%; border:0; border-radius:14px; padding:22px; font-size:26px; font-weight:600; color:#fff; background:var(--blue); margin:10px 0; }
+  .big.green { background:var(--green); }
+  .big.grey { background:#6b7280; }
+  .item { background:#fff; border-radius:12px; padding:16px; margin:10px 0; display:flex; align-items:center; gap:12px; box-shadow:0 1px 3px rgba(0,0,0,.1); }
+  .item .txt { flex:1; }
+  .item .t1 { font-weight:600; }
+  .item .t2 { font-size:16px; color:#555; margin-top:4px; }
+  .tag { font-size:14px; padding:3px 8px; border-radius:6px; background:#e5e7eb; }
+  .tag.sent { background:#d1fae5; color:var(--green); }
+  .small { border:0; background:#e5e7eb; border-radius:10px; font-size:18px; padding:12px 14px; }
+  .small.red { background:#fee2e2; color:var(--red); }
+  label { display:block; font-weight:600; margin:14px 0 6px; }
+  input, textarea { width:100%; font-size:20px; padding:14px; border:2px solid #cbd5e1; border-radius:10px; background:#fff; font-family:inherit; }
+  textarea { min-height:90px; resize:vertical; }
+  .card { background:#fff; border-radius:12px; padding:12px; margin:16px 0; box-shadow:0 1px 3px rgba(0,0,0,.1); }
+  .card .head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+  .card .num { font-weight:700; font-size:22px; }
+  .card img { width:100%; border-radius:8px; display:block; }
+  .card textarea { background:var(--yellow); border-color:#e6d36a; margin-top:8px; }
+  .bottom { position:fixed; left:0; right:0; bottom:0; background:#fff; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); box-shadow:0 -2px 8px rgba(0,0,0,.15); display:flex; gap:12px; z-index:5; }
+  .bottom .big { margin:0; }
+  .empty { color:#666; text-align:center; padding:30px 0; }
+  h2 { font-size:22px; margin:26px 0 6px; }
+  #busy { position:fixed; inset:0; background:rgba(0,0,0,.5); color:#fff; display:none; align-items:center; justify-content:center; font-size:26px; z-index:10; text-align:center; padding:20px; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+
+<!-- LIST SCREEN -->
+<div id="listScreen">
+  <header><h1>Begehungen</h1></header>
+  <main>
+    <button class="big" id="btnNew">+ Neue Begehung</button>
+    <button class="big green hidden" id="btnSendToday">Alle von heute senden</button>
+    <h2>Letzte Begehungen</h2>
+    <div id="list"></div>
+  </main>
+</div>
+
+<!-- EDIT SCREEN -->
+<div id="editScreen" class="hidden">
+  <header>
+    <button id="btnBack">&larr; Zurück</button>
+    <h1>Begehung</h1>
+    <span id="saved">✓ Gespeichert</span>
+  </header>
+  <main>
+    <label for="fDatum">Datum</label>
+    <input id="fDatum" type="date">
+    <label for="fObjekt">Objekt / Adresse</label>
+    <input id="fObjekt" type="text" placeholder="z.B. Scharnweberstr. 89">
+    <label for="fTeilnehmer">Teilnehmer</label>
+    <input id="fTeilnehmer" type="text" placeholder="z.B. Herr Aktas, Hausmeister">
+    <label for="fNotiz">Allgemeine Notiz</label>
+    <textarea id="fNotiz"></textarea>
+
+    <h2>Fotos</h2>
+    <div id="photos"></div>
+    <div id="noPhotos" class="empty">Noch keine Fotos. Unten auf 📷 Foto tippen.</div>
+
+    <button class="big grey" id="btnDelete" style="margin-top:40px">Begehung löschen</button>
+  </main>
+  <div class="bottom">
+    <button class="big" id="btnPhoto">📷 Foto</button>
+    <button class="big green" id="btnSend">An Büro senden</button>
+  </div>
+  <input id="camera" type="file" accept="image/*" capture="environment" class="hidden">
+</div>
+
+<div id="busy">Bitte warten ...</div>
+
+<script src="jspdf.umd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
