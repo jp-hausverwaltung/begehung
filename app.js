@@ -72,7 +72,7 @@ async function showList() {
   const all = (await dbGetAll()).sort((a, b) => b.updated - a.updated);
   const list = $("list");
   list.innerHTML = "";
-  if (!all.length) list.innerHTML = '<div class="empty">Noch keine Begehungen.</div>';
+  if (!all.length) list.innerHTML = '<div class="empty"><b>Noch keine Begehungen</b>Oben auf „+ Neue Begehung" tippen.</div>';
   for (const b of all) {
     const div = document.createElement("div");
     div.className = "item";
@@ -124,12 +124,12 @@ function renderPhotos() {
     const gray = slot.querySelector(".gray");
     if (!p) {
       const add = document.createElement("button");
-      add.className = "add"; add.textContent = "📷 Foto hinzufügen";
+      add.className = "add"; add.innerHTML = "<span>📷</span> Foto hinzufügen";
       add.onclick = () => $("camera").click();
       gray.appendChild(add);
     } else {
       const img = document.createElement("img"); img.src = photoUrl(p); gray.appendChild(img);
-      const del = document.createElement("button"); del.className = "del"; del.textContent = "Löschen";
+      const del = document.createElement("button"); del.className = "del"; del.textContent = "✕"; del.title = "Foto löschen";
       del.onclick = async () => {
         if (!confirm(`Foto ${i + 1} wirklich löschen?`)) return;
         current.photos.splice(i, 1); await saveNow(); renderPhotos();
