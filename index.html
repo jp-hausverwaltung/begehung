@@ -61,6 +61,10 @@
   .slot { background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px; margin:0 0 14px; }
   .gray { position:relative; background:#eceef1; border-radius:8px; aspect-ratio:3/2; display:flex; align-items:center; justify-content:center; overflow:hidden; }
   .gray img { width:100%; height:100%; object-fit:contain; }
+  .gray.has { aspect-ratio:auto; display:block; }
+  .photowrap { position:relative; margin:0 auto; }
+  .photowrap img { display:block; width:100%; height:100%; }
+  .del { z-index:3; }
   .add { border:1px solid #c9ced6; background:#fff; color:var(--blue); font-size:16px; font-weight:600; padding:12px 20px; border-radius:999px; display:flex; align-items:center; gap:8px; box-shadow:0 1px 2px rgba(0,0,0,.06); }
   .del { position:absolute; top:8px; right:8px; width:36px; height:36px; border:0; border-radius:50%; background:rgba(0,0,0,.55); color:#fff; font-size:18px; line-height:36px; }
   .slot .no { text-align:center; font-weight:700; font-size:15px; margin:8px 0 6px; color:#3a3f45; }
@@ -78,7 +82,7 @@
 
 <!-- LIST SCREEN -->
 <div id="listScreen">
-  <header><h1>Begehungen</h1><button class="hbtn primary" id="btnNew">+ Neue Begehung</button></header>
+  <header><h1>Begehungen <span style="font-size:11px;opacity:.6">v10</span></h1><button class="hbtn primary" id="btnNew">+ Neue Begehung</button></header>
   <main>
     <div class="listhead"><h2>Letzte Begehungen</h2><button class="link hidden" id="btnSendToday">Alle von heute senden</button></div>
     <div id="list"></div>
@@ -129,7 +133,7 @@
 
 <div id="busy">Bitte warten ...</div>
 
-<script src="jspdf.umd.min.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="jspdf.umd.min.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

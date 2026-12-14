@@ -132,7 +132,16 @@ function renderPhotos() {
       add.onclick = () => $("camera").click();
       gray.appendChild(add);
     } else {
-      const img = document.createElement("img"); img.src = photoUrl(p); gray.appendChild(img);
+      // photo with its own ink layer on top: write directly on the picture
+      gray.classList.add("has");
+      const pw = document.createElement("div"); pw.className = "photowrap";
+      pw.style.aspectRatio = `${p.w} / ${p.h}`;
+      pw.style.width = `min(100%, calc(70vh * ${p.w / p.h}))`;
+      const img = document.createElement("img"); img.src = photoUrl(p); pw.appendChild(img);
+      const pcv = document.createElement("canvas"); pcv.className = "ink"; pw.appendChild(pcv);
+      gray.appendChild(pw);
+      if (!p.photoInk) p.photoInk = [];
+      attachInk(pcv, () => p.photoInk, 170, "#e00000");
       const del = document.createElement("button"); del.className = "del"; del.textContent = "✕"; del.title = "Foto löschen";
       del.onclick = async () => {
         if (!confirm(`Foto ${i + 1} wirklich löschen?`)) return;
@@ -219,11 +228,11 @@ async function buildPdf(b) {
   function newPageIfNeeded(y, need) { if (y + need > 278) { doc.addPage(); return 22; } return y; }
 
   // ---- page 1: same mm layout as the sheet on screen ----
-  function drawInk(strokes, x0, y0, w, h, lw) {
-    doc.setDrawColor(11, 42, 111); doc.setLineWidth(lw); doc.setLineCap("round"); doc.setLineJoin("round");
+  function drawInk(strokes, x0, y0, w, h, lw, rgb = [11, 42, 111]) {
+    doc.setDrawColor(...rgb); doc.setLineWidth(lw); doc.setLineCap("round"); doc.setLineJoin("round");
     for (const st of strokes || []) {
       if (!st.length) continue;
-      if (st.length === 1) { doc.setFillColor(11, 42, 111); doc.circle(x0 + st[0][0] * w, y0 + st[0][1] * h, lw / 2, "F"); continue; }
+      if (st.length === 1) { doc.setFillColor(...rgb); doc.circle(x0 + st[0][0] * w, y0 + st[0][1] * h, lw / 2, "F"); continue; }
       const segs = [];
       for (let i = 1; i < st.length; i++) segs.push([(st[i][0] - st[i-1][0]) * w, (st[i][1] - st[i-1][1]) * h]);
       doc.lines(segs, x0 + st[0][0] * w, y0 + st[0][1] * h, [1, 1], "S", false);
@@ -275,7 +284,9 @@ async function buildPdf(b) {
     doc.roundedRect(M, y, CW, BOX_H, 3, 3, "FD");
     const ratio = Math.min((CW - 4) / p.w, (BOX_H - 4) / p.h);
     const iw = p.w * ratio, ih = p.h * ratio;
-    doc.addImage(await blobToDataUrl(p.blob), "JPEG", M + (CW - iw) / 2, y + (BOX_H - ih) / 2, iw, ih);
+    const ix = M + (CW - iw) / 2, iy = y + (BOX_H - ih) / 2;
+    doc.addImage(await blobToDataUrl(p.blob), "JPEG", ix, iy, iw, ih);
+    drawInk(p.photoInk, ix, iy, iw, ih, 0.6, [224, 0, 0]);
     y += BOX_H + 6;
     doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(30);
     doc.text(`${i + 1}.`, W / 2, y, { align: "center" });
@@ -347,7 +358,7 @@ function bindField(id, key) {
 // Strokes are stored as points normalized 0..1 of their area (screen-size independent, exact in the PDF).
 const SHEET_W = 210, SHEET_H = 232;   // mm, page-1 sheet
 const NOTE_W = 170, NOTE_H = 24;      // mm, yellow note under each photo
-const PALM_PX = 28;                   // touch contacts wider than this are treated as a hand/palm
+const PALM_PX = 45;                   // touch contacts wider than this are treated as a hand/palm
 let inkMode = "pen";
 let undoStack = [];                   // {type:"add"|"erase", arr, items}
 
@@ -358,7 +369,7 @@ function setMode(m) {
   if (m !== "type" && document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
 
-function attachInk(canvas, getStrokes, widthMm) {
+function attachInk(canvas, getStrokes, widthMm, color = "#0b2a6f") {
   let drawing = null, drawId = null, erasing = null;
   const touches = new Map();          // active finger/palm contacts
   let scroll = null;                  // two-finger scroll state
@@ -372,7 +383,7 @@ function attachInk(canvas, getStrokes, widthMm) {
   function redraw() {
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = ctx.fillStyle = "#0b2a6f";
+    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = ctx.fillStyle = color;
     ctx.lineWidth = Math.max(1.5, canvas.width / widthMm * 0.45);
     for (const st of getStrokes()) {
       if (!st.length) continue;
